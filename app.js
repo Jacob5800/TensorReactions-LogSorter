@@ -96,16 +96,34 @@ function zip(entries) {
   return new Blob([...local,...central,end],{type:'application/zip'});
 }
 
-if (typeof module !== 'undefined') module.exports = { anonymize, route, zip };
+function exportBatches(files, limit = 512 * 1024 * 1024) {
+  const batches = [];
+  let batch = [], size = 0;
+  for (const file of files) {
+    if (batch.length && (size + file.size > limit || batch.length === 65535)) {
+      batches.push(batch);
+      batch = [];
+      size = 0;
+    }
+    batch.push(file);
+    size += file.size;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+if (typeof module !== 'undefined') module.exports = { anonymize, route, zip, exportBatches };
 
 if (typeof document !== 'undefined') {
   const byId = id => document.getElementById(id);
   const drop = byId('drop'), button = byId('export'), status = byId('status'), report = byId('report');
+  const downloads = byId("downloads");
   let selected = [], busy = false;
   function select(files) {
     if (busy) return;
     selected = Array.from(files).filter(file => /\.txt$/i.test(file.name) && !file.name.startsWith('.'));
     button.disabled = !selected.length;
+    downloads.replaceChildren();
     status.textContent = selected.length + ' logs selected.';
     report.replaceChildren();
   }
@@ -113,22 +131,39 @@ if (typeof document !== 'undefined') {
   drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', event => { event.preventDefault(); drop.classList.remove('over'); select(event.dataTransfer.files); });
-  button.addEventListener('click', async () => {
+  button.addEventListener('click', () => {
+    const batches = exportBatches(selected);
+    downloads.replaceChildren();
+    report.replaceChildren();
+    const redact = byId('anon').checked;
+    if (batches.length === 1) {
+      downloadBatch(batches[0], 0, 1, redact);
+      return;
+    }
+    status.textContent = 'Ready to export ' + batches.length + ' ZIPs. Download each part below.';
+    batches.forEach((batch, index) => {
+      const part = document.createElement('button');
+      part.textContent = 'Download part ' + (index + 1) + ' (' + batch.length + ' logs)';
+      part.addEventListener('click', () => downloadBatch(batch, index, batches.length, redact));
+      downloads.append(part);
+    });
+  });
+  async function downloadBatch(batch, part, total, redact) {
+    if (busy) return;
     busy = button.disabled = true;
+    for (const control of downloads.children) control.disabled = true;
     report.replaceChildren();
     try {
-      if (selected.reduce((sum,file) => sum + file.size,0) > 512 * 1024 * 1024)
-        throw new Error('This selection exceeds 512 MB. Export it in smaller batches.');
       const entries = [], paths = new Set(), unresolved = new Set();
-      const redact = byId('anon').checked;
       let players = 0, unknownJobs = 0;
-      for (const [index,file] of selected.entries()) {
-        status.textContent = 'Processing ' + (index + 1) + ' of ' + selected.length + '…';
+      for (const [index,file] of batch.entries()) {
+        status.textContent = 'Processing ' + (index + 1) + ' of ' + batch.length + '…';
         const text = await file.text();
         const item = route(file,text,index,window.logCatalog);
         if (item.unresolved) unresolved.add(item.unresolved);
-        let path = item.path, suffix = 1;
-        while (paths.has(path.toLowerCase())) path = item.path.replace(/\.txt$/, ' (' + suffix++ + ').txt');
+        const basePath = total > 1 ? item.path.replace(/\.txt$/, ' - part ' + (part + 1) + '.txt') : item.path;
+        let path = basePath, suffix = 1;
+        while (paths.has(path.toLowerCase())) path = basePath.replace(/\.txt$/, ' (' + suffix++ + ').txt');
         paths.add(path.toLowerCase());
         const result = redact ? anonymize(text) : null;
         players += result?.count ?? 0;
@@ -137,7 +172,7 @@ if (typeof document !== 'undefined') {
       }
       const url = URL.createObjectURL(zip(entries));
       const link = document.createElement('a');
-      link.href = url; link.download = 'TensorReactions-Logs.zip'; link.click();
+      link.href = url; link.download = 'TensorReactions-Logs' + (total > 1 ? '-part-' + (part + 1) + '-of-' + total : '') + '.zip'; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
       status.textContent = 'Exported ' + entries.length + ' logs.' +
         (redact ? ' Replaced ' + players + ' player names across the batch.' : '');
@@ -150,6 +185,10 @@ if (typeof document !== 'undefined') {
       }
     } catch (error) {
       status.textContent = error.message;
-    } finally { busy = false; button.disabled = !selected.length; }
-  });
+    } finally {
+      busy = false;
+      button.disabled = !selected.length;
+      for (const control of downloads.children) control.disabled = false;
+    }
+  }
 }
