@@ -16,7 +16,10 @@ const inputs = [
   route({name:'20261208-1501-99999-1.txt'}, '', 0, window.logCatalog)
 ];
 assert.match(inputs[0].path, /^Dungeons\/the Grand Cosmos\/08-12-2026\//i);
-assert.equal(inputs[1].unresolved, '0');
+assert.equal(inputs[1].unresolved, null);
+assert.ok(inputs[1].path.startsWith('Non-Duties/Map 0/'));
+assert.equal(route({name:'other.txt'}, '', 0, window.logCatalog).unresolved, 'missing ID');
+assert.ok(route({name:'other.txt'}, 'mapID=0 | dutyName=Unknown | dutyType=other', 0, window.logCatalog).path.startsWith('Non-Duties/Map 0/'));
 assert.equal(inputs[2].unresolved, '99999');
 zip([{path:inputs[0].path,bytes:Buffer.from(result.text)}]).arrayBuffer().then(buffer =>
   fs.writeFileSync(process.argv[2], Buffer.from(buffer)));

@@ -69,7 +69,7 @@ function route(file, text, index, catalog) {
     const organized = existingFolder(file);
     if (organized) return organized;
   }
-  if (!id || id === '0') return { path: 'Unknown Map/' + date + '/Log - ' + suffix + '.txt', unresolved: id ?? 'missing ID', id, detected: meta?.[2].trim(), source: 'Unknown map' };
+  if (!id) return { path: 'Unknown Map/' + date + '/Log - ' + suffix + '.txt', unresolved: id ?? 'missing ID', id, detected: meta?.[2].trim(), source: 'Unknown map' };
   const existing = catalog.routes[id];
   const categories = { ultimate:'Ultimate', savage:'Savage', extreme:'Extreme', unreal:'Unreal',
     dungeon:'Dungeons', 'non-duty':'Non-Duties', other:'Other Duties', minstrel:'Other Duties' };
