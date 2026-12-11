@@ -1,0 +1,155 @@
+const encoder = new TextEncoder();
+const jobs = 'GLA PGL MRD LNC ARC CNJ THM CRP BSM ARM GSM LTW WVR ALC CUL MIN BTN FSH PLD MNK WAR DRG BRD WHM BLM ACN SMN SCH ROG NIN MCH DRK AST SAM RDM BLU GNB DNC RPR SGE VPR PCT BST'.split(' ');
+const jobNames = 'Gladiator|Pugilist|Marauder|Lancer|Archer|Conjurer|Thaumaturge|Carpenter|Blacksmith|Armorer|Goldsmith|Leatherworker|Weaver|Alchemist|Culinarian|Miner|Botanist|Fisher|Paladin|Monk|Warrior|Dragoon|Bard|White Mage|Black Mage|Arcanist|Summoner|Scholar|Rogue|Ninja|Machinist|Dark Knight|Astrologian|Samurai|Red Mage|Blue Mage|Gunbreaker|Dancer|Reaper|Sage|Viper|Pictomancer|Beastmaster'.split('|');
+const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function anonymize(text) {
+  const people = new Map();
+  const records = /(?:^|[|\s])((?:Owner Entity|Source|Target|Entity|Player|Caster)) Name:[ \t]*([^|\r\n]+?)\s*\|\s*(?:\1 )?ID:\s*(\d+)\s*\|\s*(?:\1 )?Content\s*ID:\s*0(?=\s*[|\r\n]|$)(?=([^\r\n]*))/gim;
+  for (const match of text.matchAll(records)) {
+    const [, role, raw, id, fields] = match;
+    const name = raw.trim();
+    const actor = Number(id);
+    if (actor < 0x10000000 || actor >= 0x20000000 || !name || /^(nil|null|unknown)$/i.test(name)) continue;
+    const jobField = new RegExp('\\|\\s*' + role + ' (?:Class\\s*Job|Job)(?:\\s*ID)?\\s*:\\s*([^|]+)', 'i');
+    const value = fields.split(/\|\s*(?:Owner Entity|Source|Target|Entity|Player|Caster) Name:/i, 1)[0].match(jobField)?.[1]?.trim() ?? fields.match(/^\s*\|\s*(?:Class\s*Job|Job)(?:\s*ID)?\s*:\s*([^|]+)/i)?.[1]?.trim();
+    const fromName = jobNames.findIndex(job => job.toLowerCase() === name.toLowerCase());
+    const fromField = value && (jobs.includes(value.toUpperCase()) ? value.toUpperCase() :
+      jobs[Number(value) - 1] ?? jobs[jobNames.findIndex(job => job.toLowerCase() === value.toLowerCase())]);
+    const job = fromField || jobs[fromName] || (jobs.includes(name.toUpperCase()) ? name.toUpperCase() : undefined);
+    const key = name.toLowerCase();
+    if (!people.has(key) || job) people.set(key, { name, job });
+  }
+  const totals = new Map();
+  const counters = new Map();
+  for (const {job} of people.values()) totals.set(job, (totals.get(job) ?? 0) + 1);
+  for (const person of people.values()) {
+    const {job} = person;
+    const number = (counters.get(job) ?? 0) + 1;
+    counters.set(job, number);
+    person.label = job && totals.get(job) === 1 ? job : (job ?? 'Player') + ' ' + number;
+  }
+  const terms = [...people.values()].map(person => person.name).sort((a,b) => b.length-a.length);
+  const pattern = terms.length ? new RegExp('(?<![\\p{L}\\p{N}])(?:' + terms.map(escapeRegex).join('|') + ')(?![\\p{L}\\p{N}])', 'giu') : null;
+  if (pattern) text = text.replace(pattern, name => people.get(name.toLowerCase())?.label ?? name);
+  return { text: text.replace(/(\bminionUuid\s*=\s*)[^|\r\n ]+/gi, '$1[redacted]'), count: people.size,
+    unknownJobs: totals.get(undefined) ?? 0 };
+}
+
+const clean = value => String(value).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'') || 'Unknown';
+function route(file, text, index, catalog) {
+  const raw = file.name.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})-(\d+)-\d+(?: \(\d+\))?\.txt$/i);
+  const meta = text.match(/\bmapID=(\d+)\s*\|\s*dutyName=([^|\r\n]+)\|\s*dutyType=([^|\r\n]+)/i);
+  const id = raw?.[6] ?? meta?.[1];
+  const stamp = text.match(/\brecordedUtc=(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  const time = raw ?? stamp;
+  const date = time ? time[3] + '-' + time[2] + '-' + time[1] : 'Undated';
+  const suffix = time ? time[4] + '.' + time[5] : String(index + 1);
+  if (!id || id === '0') return { path: 'Unknown Map/' + date + '/Log - ' + suffix + '.txt', unresolved: id ?? 'missing ID' };
+  const existing = catalog.routes[id];
+  const categories = { ultimate:'Ultimate', savage:'Savage', extreme:'Extreme', unreal:'Unreal',
+    dungeon:'Dungeons', 'non-duty':'Non-Duties', other:'Other Duties', minstrel:'Other Duties' };
+  const kind = meta?.[1] === id ? categories[meta[3].trim().toLowerCase()] : undefined;
+  const [category, duty] = existing ?? (kind ? [kind, meta[2].trim()] :
+    catalog.names[id] ? ['Non-Duties', catalog.names[id]] : ['Unknown Map', 'Map ' + id]);
+  const folders = (existing ? duty.split('\\') : [duty]).map(clean);
+  const leaf = folders.at(-1);
+  const path = [category, ...(category === 'Masked Carnivale' ? [] : folders), date, date + ' - ' + leaf + ' - ' + suffix + '.txt'].join('/');
+  return { path, unresolved: category === 'Unknown Map' ? id : null };
+}
+
+const crcTable = Uint32Array.from({ length:256 }, (_, index) => {
+  for (let bit = 0; bit < 8; bit++) index = (index >>> 1) ^ ((index & 1) ? 0xedb88320 : 0);
+  return index;
+});
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function zip(entries) {
+  if (entries.length > 65535) throw new Error('Choose fewer than 65,536 files per export.');
+  const local = [], central = [];
+  let offset = 0, centralSize = 0;
+  for (const {path, bytes} of entries) {
+    const name = encoder.encode(path);
+    const crc = crc32(bytes);
+    const make = (size, signature) => {
+      const header = new Uint8Array(size);
+      const view = new DataView(header.buffer);
+      view.setUint32(0, signature, true);
+      return { header, u16: (i,v) => view.setUint16(i,v,true), u32: (i,v) => view.setUint32(i,v,true) };
+    };
+    const h = make(30, 0x04034b50), c = make(46, 0x02014b50);
+    h.u16(4,20); h.u16(6,0x800); h.u16(12,33); h.u32(14,crc); h.u32(18,bytes.length); h.u32(22,bytes.length); h.u16(26,name.length);
+    c.u16(4,20); c.u16(6,20); c.u16(8,0x800); c.u16(14,33); c.u32(16,crc); c.u32(20,bytes.length); c.u32(24,bytes.length); c.u16(28,name.length); c.u32(42,offset);
+    local.push(h.header,name,bytes);
+    central.push(c.header,name);
+    offset += 30 + name.length + bytes.length;
+    centralSize += 46 + name.length;
+    if (offset + centralSize + 22 > 0xffffffff) throw new Error('Split the selection into smaller batches.');
+  }
+  const end = new Uint8Array(22), view = new DataView(end.buffer);
+  view.setUint32(0,0x06054b50,true);
+  view.setUint16(8,entries.length,true); view.setUint16(10,entries.length,true);
+  view.setUint32(12,centralSize,true); view.setUint32(16,offset,true);
+  return new Blob([...local,...central,end],{type:'application/zip'});
+}
+
+if (typeof module !== 'undefined') module.exports = { anonymize, route, zip };
+
+if (typeof document !== 'undefined') {
+  const byId = id => document.getElementById(id);
+  const drop = byId('drop'), button = byId('export'), status = byId('status'), report = byId('report');
+  let selected = [], busy = false;
+  function select(files) {
+    if (busy) return;
+    selected = Array.from(files).filter(file => /\.txt$/i.test(file.name) && !file.name.startsWith('.'));
+    button.disabled = !selected.length;
+    status.textContent = selected.length + ' logs selected.';
+    report.replaceChildren();
+  }
+  for (const id of ['files','folder']) byId(id).addEventListener('change', event => select(event.target.files));
+  drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', event => { event.preventDefault(); drop.classList.remove('over'); select(event.dataTransfer.files); });
+  button.addEventListener('click', async () => {
+    busy = button.disabled = true;
+    report.replaceChildren();
+    try {
+      if (selected.reduce((sum,file) => sum + file.size,0) > 512 * 1024 * 1024)
+        throw new Error('This selection exceeds 512 MB. Export it in smaller batches.');
+      const entries = [], paths = new Set(), unresolved = new Set();
+      const redact = byId('anon').checked;
+      let players = 0, unknownJobs = 0;
+      for (const [index,file] of selected.entries()) {
+        status.textContent = 'Processing ' + (index + 1) + ' of ' + selected.length + '…';
+        const text = await file.text();
+        const item = route(file,text,index,window.logCatalog);
+        if (item.unresolved) unresolved.add(item.unresolved);
+        let path = item.path, suffix = 1;
+        while (paths.has(path.toLowerCase())) path = item.path.replace(/\.txt$/, ' (' + suffix++ + ').txt');
+        paths.add(path.toLowerCase());
+        const result = redact ? anonymize(text) : null;
+        players += result?.count ?? 0;
+        unknownJobs += result?.unknownJobs ?? 0;
+        entries.push({path,bytes:result ? encoder.encode(result.text) : new Uint8Array(await file.arrayBuffer())});
+      }
+      const url = URL.createObjectURL(zip(entries));
+      const link = document.createElement('a');
+      link.href = url; link.download = 'TensorReactions-Logs.zip'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      status.textContent = 'Exported ' + entries.length + ' logs.' +
+        (redact ? ' Replaced ' + players + ' player names across the batch.' : '');
+      for (const message of [unknownJobs ? unknownJobs + ' player labels had no job available in the log.' : '',
+        unresolved.size ? 'Unknown map IDs: ' + [...unresolved].join(', ') : '']) {
+        if (!message) continue;
+        const li = document.createElement('li');
+        li.textContent = message;
+        report.append(li);
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { busy = false; button.disabled = !selected.length; }
+  });
+}
