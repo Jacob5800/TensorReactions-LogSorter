@@ -7,3 +7,11 @@ The bundled catalog contains explicit routes from the Windows organizer and terr
 Name replacement uses ContentID 0 and the player entity ID range. When a job is present in the record or already used as the name, the exporter uses its abbreviation. Otherwise it uses a numbered Player label. The exporter also redacts minionUuid. Free-form text and other identifiers may remain. Review the export before sharing.
 
 To check the implementation, run node check.cjs with a temporary ZIP output path. Update catalog.js when the organizer's routes or territory names change.
+
+## Run locally
+
+1. On the [GitHub repository](https://github.com/Jacob5800/TensorReactions-LogSorter), open **Code** and choose **Download ZIP**.
+2. Extract the ZIP to a folder on your device. Keep index.html, app.js, catalog.js, and style.css together.
+3. Open index.html in your browser. Choose your logs, click **Preview export**, then download the ZIP or numbered parts.
+
+No installation is required. Once downloaded, the tool works offline. If your browser blocks clipboard access for local pages, select the map report and copy it manually.

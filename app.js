@@ -3,7 +3,7 @@ const jobs = 'GLA PGL MRD LNC ARC CNJ THM CRP BSM ARM GSM LTW WVR ALC CUL MIN BT
 const jobNames = 'Gladiator|Pugilist|Marauder|Lancer|Archer|Conjurer|Thaumaturge|Carpenter|Blacksmith|Armorer|Goldsmith|Leatherworker|Weaver|Alchemist|Culinarian|Miner|Botanist|Fisher|Paladin|Monk|Warrior|Dragoon|Bard|White Mage|Black Mage|Arcanist|Summoner|Scholar|Rogue|Ninja|Machinist|Dark Knight|Astrologian|Samurai|Red Mage|Blue Mage|Gunbreaker|Dancer|Reaper|Sage|Viper|Pictomancer|Beastmaster'.split('|');
 const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function anonymize(text) {
+function anonymize(text, previewOnly = false) {
   const people = new Map();
   const records = /(?:^|[|\s])((?:Owner Entity|Source|Target|Entity|Player|Caster)) Name:[ \t]*([^|\r\n]+?)\s*\|\s*(?:\1 )?ID:\s*(\d+)\s*\|\s*(?:\1 )?Content\s*ID:\s*0(?=\s*[|\r\n]|$)(?=([^\r\n]*))/gim;
   for (const match of text.matchAll(records)) {
@@ -29,6 +29,7 @@ function anonymize(text) {
     counters.set(job, number);
     person.label = job && totals.get(job) === 1 ? job : (job ?? 'Player') + ' ' + number;
   }
+  if (previewOnly) return { count: people.size, unknownJobs: totals.get(undefined) ?? 0 };
   const terms = [...people.values()].map(person => person.name).sort((a,b) => b.length-a.length);
   const pattern = terms.length ? new RegExp('(?<![\\p{L}\\p{N}])(?:' + terms.map(escapeRegex).join('|') + ')(?![\\p{L}\\p{N}])', 'giu') : null;
   if (pattern) text = text.replace(pattern, name => people.get(name.toLowerCase())?.label ?? name);
@@ -45,7 +46,7 @@ function route(file, text, index, catalog) {
   const time = raw ?? stamp;
   const date = time ? time[3] + '-' + time[2] + '-' + time[1] : 'Undated';
   const suffix = time ? time[4] + '.' + time[5] : String(index + 1);
-  if (!id || id === '0') return { path: 'Unknown Map/' + date + '/Log - ' + suffix + '.txt', unresolved: id ?? 'missing ID' };
+  if (!id || id === '0') return { path: 'Unknown Map/' + date + '/Log - ' + suffix + '.txt', unresolved: id ?? 'missing ID', id, detected: meta?.[2].trim(), source: 'Unknown map' };
   const existing = catalog.routes[id];
   const categories = { ultimate:'Ultimate', savage:'Savage', extreme:'Extreme', unreal:'Unreal',
     dungeon:'Dungeons', 'non-duty':'Non-Duties', other:'Other Duties', minstrel:'Other Duties' };
@@ -55,7 +56,9 @@ function route(file, text, index, catalog) {
   const folders = (existing ? duty.split('\\') : [duty]).map(clean);
   const leaf = folders.at(-1);
   const path = [category, ...(category === 'Masked Carnivale' ? [] : folders), date, date + ' - ' + leaf + ' - ' + suffix + '.txt'].join('/');
-  return { path, unresolved: category === 'Unknown Map' ? id : null };
+  return { path, unresolved: category === 'Unknown Map' ? id : null, id,
+    detected: meta?.[1] === id ? meta[2].trim() : catalog.names[id] ?? duty,
+    source: existing ? 'Catalog route' : kind ? 'Log metadata' : catalog.names[id] ? 'Territory name fallback' : 'Unknown map' };
 }
 
 const crcTable = Uint32Array.from({ length:256 }, (_, index) => {
@@ -118,12 +121,14 @@ if (typeof document !== 'undefined') {
   const byId = id => document.getElementById(id);
   const drop = byId('drop'), button = byId('export'), status = byId('status'), report = byId('report');
   const downloads = byId("downloads");
+  const preview = byId('preview');
   let selected = [], busy = false;
   function select(files) {
     if (busy) return;
     selected = Array.from(files).filter(file => /\.txt$/i.test(file.name) && !file.name.startsWith('.'));
     button.disabled = !selected.length;
     downloads.replaceChildren();
+    preview.replaceChildren();
     status.textContent = selected.length + ' logs selected.';
     report.replaceChildren();
   }
@@ -131,26 +136,104 @@ if (typeof document !== 'undefined') {
   drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', event => { event.preventDefault(); drop.classList.remove('over'); select(event.dataTransfer.files); });
-  button.addEventListener('click', () => {
-    const batches = exportBatches(selected);
+  const anon = byId('anon');
+  anon.addEventListener('change', () => {
     downloads.replaceChildren();
+    preview.replaceChildren();
     report.replaceChildren();
-    const redact = byId('anon').checked;
-    if (batches.length === 1) {
-      downloadBatch(batches[0], 0, 1, redact);
-      return;
-    }
-    status.textContent = 'Ready to export ' + batches.length + ' ZIPs. Download each part below.';
-    batches.forEach((batch, index) => {
-      const part = document.createElement('button');
-      part.textContent = 'Download part ' + (index + 1) + ' (' + batch.length + ' logs)';
-      part.addEventListener('click', () => downloadBatch(batch, index, batches.length, redact));
-      downloads.append(part);
-    });
+    status.textContent = 'Preview again to apply the anonymization setting.';
   });
+
+  function addText(parent, tag, value) {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    parent.append(element);
+    return element;
+  }
+
+  button.addEventListener('click', async () => {
+    if (busy || !selected.length) return;
+    busy = button.disabled = anon.disabled = true;
+    downloads.replaceChildren();
+    preview.replaceChildren();
+    report.replaceChildren();
+    const batches = exportBatches(selected);
+    const redact = anon.checked;
+    const folders = new Map(), routes = new Map();
+    let scanned = 0, players = 0, unknownJobs = 0;
+
+    try {
+      for (const batch of batches) {
+        for (const [index, file] of batch.entries()) {
+          status.textContent = 'Previewing ' + (++scanned) + ' of ' + selected.length + '…';
+          const text = await file.text();
+          const item = route(file, text, index, window.logCatalog);
+          const folder = item.path.slice(0, item.path.lastIndexOf('/'));
+          folders.set(folder, (folders.get(folder) ?? 0) + 1);
+          const mapRow = [item.id ?? '(missing)', item.detected ?? '(unknown)',
+            folder.slice(0, folder.lastIndexOf('/')), item.source].join('\t');
+          routes.set(mapRow, (routes.get(mapRow) ?? 0) + 1);
+          if (redact) {
+            const result = anonymize(text, true);
+            players += result.count;
+            unknownJobs += result.unknownJobs;
+          }
+        }
+      }
+
+      status.textContent = 'Ready: ' + scanned + ' logs in ' + folders.size +
+        ' folders across ' + batches.length + ' ZIP' + (batches.length === 1 ? '.' : 's.');
+      addText(preview, 'p', redact
+        ? (players - unknownJobs) + ' player labels will use jobs and ' + unknownJobs + ' will use numbered Player labels.'
+        : 'Player name replacement is off.');
+
+      const folderDetails = document.createElement('details');
+      addText(folderDetails, 'summary', 'Destination folders (' + folders.size + ')');
+      const list = addText(folderDetails, 'ul', '');
+      for (const [folder, count] of [...folders].sort(([a], [b]) => a.localeCompare(b)))
+        addText(list, 'li', count + ' · ' + folder);
+      preview.append(folderDetails);
+
+      const mapDetails = document.createElement('details');
+      const fallbackCount = [...routes].filter(([row]) => !row.endsWith('\tCatalog route'))
+        .reduce((sum, [, count]) => sum + count, 0);
+      mapDetails.open = fallbackCount > 0;
+      addText(mapDetails, 'summary', 'Map report (' + fallbackCount + ' logs used fallback routes)');
+      const mapText = ['Map ID\tDetected duty or territory\tDestination\tRouting source\tLogs',
+        ...[...routes].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+          .map(([row, count]) => row + '\t' + count)].join('\n');
+      const copy = addText(mapDetails, 'button', 'Copy map report');
+      const mapReport = addText(mapDetails, 'textarea', '');
+      mapReport.value = mapText;
+      mapReport.readOnly = true;
+      mapReport.setAttribute('aria-label', 'Map routing report');
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(mapText);
+          copy.textContent = 'Copied';
+        } catch {
+          mapReport.focus();
+          mapReport.select();
+          copy.textContent = 'Press Ctrl+C or Command+C';
+        }
+      });
+      preview.append(mapDetails);
+
+      batches.forEach((batch, index) => {
+        const part = addText(downloads, 'button', (batches.length === 1 ? 'Download ZIP' : 'Download part ' + (index + 1)) +
+          ' (' + batch.length + ' logs)');
+        part.addEventListener('click', () => downloadBatch(batch, index, batches.length, redact));
+      });
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      busy = button.disabled = anon.disabled = false;
+    }
+  });
+
   async function downloadBatch(batch, part, total, redact) {
     if (busy) return;
-    busy = button.disabled = true;
+    busy = button.disabled = anon.disabled = true;
     for (const control of downloads.children) control.disabled = true;
     report.replaceChildren();
     try {
@@ -186,7 +269,7 @@ if (typeof document !== 'undefined') {
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      busy = false;
+      busy = anon.disabled = false;
       button.disabled = !selected.length;
       for (const control of downloads.children) control.disabled = false;
     }
