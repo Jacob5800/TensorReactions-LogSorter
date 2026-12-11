@@ -38,6 +38,25 @@ function anonymize(text, previewOnly = false) {
 }
 
 const clean = value => String(value).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'') || 'Unknown';
+const organizedCategories = new Set([
+  'Alliance Raids', 'Beastmaster', 'Criterions', 'Deep Dungeons', 'Dungeons', 'Extreme',
+  'Field Duties', 'Guildhest', 'Masked Carnivale', 'Non-Duties', 'Normal Raids', 'Other Duties',
+  'PvP', 'Savage', 'Treasure Maps', 'Trials', 'Ultimate', 'Unreal', 'Variant'
+]);
+
+function existingFolder(file) {
+  const parts = (file.webkitRelativePath ?? '').split('/');
+  if (parts.some(part => part === '.' || part === '..')) return null;
+  const start = parts.findIndex(part => organizedCategories.has(part));
+  const folder = parts.slice(start, -1);
+  if (start < 0 || !/^\d{2}-\d{2}-\d{4}$/.test(folder.at(-1) ?? '')) return null;
+  const [category] = folder;
+  const expectedDepth = category === 'Masked Carnivale' ? 2 : category === 'PvP' ? 4 : 3;
+  if (folder.length !== expectedDepth || folder.some(part => !part)) return null;
+  return { path: [...folder, file.name].map(clean).join('/'),
+    detected: folder.length > 2 ? folder.at(-2) : category, source: 'Existing sorted folder', unresolved: null };
+}
+
 function route(file, text, index, catalog) {
   const raw = file.name.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})-(\d+)-\d+(?: \(\d+\))?\.txt$/i);
   const meta = text.match(/\bmapID=(\d+)\s*\|\s*dutyName=([^|\r\n]+)\|\s*dutyType=([^|\r\n]+)/i);
@@ -46,6 +65,10 @@ function route(file, text, index, catalog) {
   const time = raw ?? stamp;
   const date = time ? time[3] + '-' + time[2] + '-' + time[1] : 'Undated';
   const suffix = time ? time[4] + '.' + time[5] : String(index + 1);
+  if (!id) {
+    const organized = existingFolder(file);
+    if (organized) return organized;
+  }
   if (!id || id === '0') return { path: 'Unknown Map/' + date + '/Log - ' + suffix + '.txt', unresolved: id ?? 'missing ID', id, detected: meta?.[2].trim(), source: 'Unknown map' };
   const existing = catalog.routes[id];
   const categories = { ultimate:'Ultimate', savage:'Savage', extreme:'Extreme', unreal:'Unreal',
@@ -191,7 +214,7 @@ if (typeof document !== 'undefined') {
           const item = route(file, text, index, window.logCatalog);
           const folder = item.path.slice(0, item.path.lastIndexOf('/'));
           folders.set(folder, (folders.get(folder) ?? 0) + 1);
-          const mapRow = [item.id ?? '(missing)', item.detected ?? '(unknown)',
+          const mapRow = [item.id ?? (item.source === 'Existing sorted folder' ? '(not needed)' : '(missing)'), item.detected ?? '(unknown)',
             folder.slice(0, folder.lastIndexOf('/')), item.source].join('\t');
           routes.set(mapRow, (routes.get(mapRow) ?? 0) + 1);
           if (redact) {
@@ -216,7 +239,7 @@ if (typeof document !== 'undefined') {
       preview.append(folderDetails);
 
       const mapDetails = document.createElement('details');
-      const fallbackCount = [...routes].filter(([row]) => !row.endsWith('\tCatalog route'))
+      const fallbackCount = [...routes].filter(([row]) => !row.endsWith('\tCatalog route') && !row.endsWith('\tExisting sorted folder'))
         .reduce((sum, [, count]) => sum + count, 0);
       mapDetails.open = fallbackCount > 0;
       addText(mapDetails, 'summary', 'Map report (' + fallbackCount + ' logs used fallback routes)');
