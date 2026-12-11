@@ -12,6 +12,6 @@ To check the implementation, run node check.cjs with a temporary ZIP output path
 
 1. On the [GitHub repository](https://github.com/Jacob5800/TensorReactions-LogSorter), open **Code** and choose **Download ZIP**.
 2. Extract the ZIP to a folder on your device. Keep index.html, app.js, catalog.js, and style.css together.
-3. Open index.html in your browser. Choose your logs, click **Preview export**, then download the ZIP or numbered parts.
+3. Open index.html in your browser. Choose your logs and click **Download sorted ZIP**. Use **Preview export** if you want to inspect the routes and anonymization totals first.
 
 No installation is required. Once downloaded, the tool works offline. If your browser blocks clipboard access for local pages, select the map report and copy it manually.

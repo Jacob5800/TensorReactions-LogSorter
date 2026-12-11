@@ -122,11 +122,12 @@ if (typeof document !== 'undefined') {
   const drop = byId('drop'), button = byId('export'), status = byId('status'), report = byId('report');
   const downloads = byId("downloads");
   const preview = byId('preview');
+  const previewButton = byId('preview-button');
   let selected = [], busy = false;
   function select(files) {
     if (busy) return;
     selected = Array.from(files).filter(file => /\.txt$/i.test(file.name) && !file.name.startsWith('.'));
-    button.disabled = !selected.length;
+    previewButton.disabled = button.disabled = !selected.length;
     downloads.replaceChildren();
     preview.replaceChildren();
     status.textContent = selected.length + ' logs selected.';
@@ -151,9 +152,29 @@ if (typeof document !== 'undefined') {
     return element;
   }
 
-  button.addEventListener('click', async () => {
+  function showDownloads(batches, redact) {
+    downloads.replaceChildren();
+    batches.forEach((batch, index) => {
+      const part = addText(downloads, 'button', (batches.length === 1 ? 'Download ZIP' : 'Download part ' + (index + 1)) +
+        ' (' + batch.length + ' logs)');
+      part.addEventListener('click', () => downloadBatch(batch, index, batches.length, redact));
+    });
+  }
+
+  button.addEventListener('click', () => {
     if (busy || !selected.length) return;
-    busy = button.disabled = anon.disabled = true;
+    const batches = exportBatches(selected);
+    if (batches.length === 1) {
+      downloadBatch(batches[0], 0, 1, anon.checked);
+      return;
+    }
+    showDownloads(batches, anon.checked);
+    status.textContent = 'Ready to export ' + batches.length + ' ZIPs. Download each part below.';
+  });
+
+  previewButton.addEventListener('click', async () => {
+    if (busy || !selected.length) return;
+    busy = previewButton.disabled = button.disabled = anon.disabled = true;
     downloads.replaceChildren();
     preview.replaceChildren();
     report.replaceChildren();
@@ -219,21 +240,17 @@ if (typeof document !== 'undefined') {
       });
       preview.append(mapDetails);
 
-      batches.forEach((batch, index) => {
-        const part = addText(downloads, 'button', (batches.length === 1 ? 'Download ZIP' : 'Download part ' + (index + 1)) +
-          ' (' + batch.length + ' logs)');
-        part.addEventListener('click', () => downloadBatch(batch, index, batches.length, redact));
-      });
+      showDownloads(batches, redact);
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      busy = button.disabled = anon.disabled = false;
+      busy = previewButton.disabled = button.disabled = anon.disabled = false;
     }
   });
 
   async function downloadBatch(batch, part, total, redact) {
     if (busy) return;
-    busy = button.disabled = anon.disabled = true;
+    busy = previewButton.disabled = button.disabled = anon.disabled = true;
     for (const control of downloads.children) control.disabled = true;
     report.replaceChildren();
     try {
@@ -270,7 +287,7 @@ if (typeof document !== 'undefined') {
       status.textContent = error.message;
     } finally {
       busy = anon.disabled = false;
-      button.disabled = !selected.length;
+      previewButton.disabled = button.disabled = !selected.length;
       for (const control of downloads.children) control.disabled = false;
     }
   }
