@@ -122,7 +122,7 @@ function zip(entries) {
   return new Blob([...local,...central,end],{type:'application/zip'});
 }
 
-function exportBatches(files, limit = 512 * 1024 * 1024) {
+function exportBatches(files, limit = 2 * 1024 * 1024 * 1024) {
   const batches = [];
   let batch = [], size = 0;
   for (const file of files) {
