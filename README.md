@@ -10,8 +10,25 @@ To check the implementation, run node check.cjs with a temporary ZIP output path
 
 ## Run locally
 
-1. On the [GitHub repository](https://github.com/Jacob5800/TensorReactions-LogSorter), open **Code** and choose **Download ZIP**.
-2. Extract the ZIP to a folder on your device. Keep index.html, app.js, catalog.js, and style.css together.
-3. Open index.html in your browser. Choose your logs and click **Download sorted ZIP**. Use **Preview export** if you want to inspect the routes and anonymization totals first.
+The local version sorts your TensorReactions Logs folder in place on Windows. It runs automatically each time you sign in, and it downloads the latest sorter first, so you never need to open the web page or update it yourself.
 
-No installation is required. Once downloaded, the tool works offline. If your browser blocks clipboard access for local pages, select the map report and copy it manually.
+1. On the [GitHub repository](https://github.com/Jacob5800/TensorReactions-LogSorter), open **Code** and choose **Download ZIP**. Extract it anywhere.
+2. Find your TensorReactions Logs folder, usually `Documents\Bots\FFXIVMinion64\LuaMods\TensorReactions\Logs`.
+3. Open PowerShell in the extracted `local` folder and run the installer. Use your own Logs path:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1 -LogsRoot "C:\Users\<you>\Documents\Bots\FFXIVMinion64\LuaMods\TensorReactions\Logs"
+   ```
+
+   This copies the sorter to `%LOCALAPPDATA%\TensorCore\ReplayOrganizer` and adds a scheduled task named **TensorReactions Debug Log Organizer**. The task runs hidden one minute after you sign in.
+4. To sort straight away, run:
+
+   ```powershell
+   Start-ScheduledTask -TaskName 'TensorReactions Debug Log Organizer'
+   ```
+
+5. You can delete the extracted ZIP afterwards.
+
+On each run, `Update-And-Run.ps1` downloads the newest `Sort-TensorReactionLogs.ps1`, `map-names.tsv` and itself from this repository. Then it sorts the logs into category and duty folders named `DD-MM-YYYY - Duty name - HH.mm` (slashes and colons are not allowed in Windows file names). If you are offline, it uses the last downloaded copy. A log of each run is written to `tensorreaction-log-sorter.log` in the install folder.
+
+To uninstall, run `Unregister-ScheduledTask -TaskName 'TensorReactions Debug Log Organizer'` and delete `%LOCALAPPDATA%\TensorCore\ReplayOrganizer`.
