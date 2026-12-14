@@ -29,6 +29,6 @@ The local version sorts your TensorReactions Logs folder in place on Windows. It
 
 5. You can delete the extracted ZIP afterwards.
 
-On each run, `Update-And-Run.ps1` downloads the newest `Sort-TensorReactionLogs.ps1`, `map-names.tsv` and itself from this repository. Then it sorts the logs into category and duty folders named `DD-MM-YYYY - Duty name - HH.mm` (slashes and colons are not allowed in Windows file names). If you are offline, it uses the last downloaded copy. A log of each run is written to `tensorreaction-log-sorter.log` in the install folder.
+On each run, `Update-And-Run.ps1` downloads the newest `Sort-TensorReactionLogs.ps1`, `map-names.tsv` and itself from this repository. Then it sorts the logs into category and duty folders named `DD-MM-YYYY - Duty name - HH.mm` (slashes and colons are not allowed in Windows file names). If you are offline, it uses the last downloaded copy. After sorting, it removes identical duplicate logs. It also permanently deletes logs older than 30 days in the Guildhest, Non-Duties, PvP, Unreal and Trials folders. They do not go to the Recycle Bin, so copy out any you want to keep. A log of each run is written to `tensorreaction-log-sorter.log` in the install folder.
 
 To uninstall, run `Unregister-ScheduledTask -TaskName 'TensorReactions Debug Log Organizer'` and delete `%LOCALAPPDATA%\TensorCore\ReplayOrganizer`.

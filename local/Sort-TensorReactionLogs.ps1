@@ -934,7 +934,7 @@ Write-LogOrganizerLog ('Duplicate cleanup: removed={0}; preview={1}; bytes={2}' 
 
 # Post-sort retention applies only to Guildhest, Non-Duties, PvP and Unreal log files (PvP and Unreal added 04-12-2026, user request).
 $retentionCutoff = [DateTime]::UtcNow.AddDays(-30)
-foreach ($category in @('Guildhest', 'Non-Duties', 'PvP', 'Unreal')) {
+foreach ($category in @('Guildhest', 'Non-Duties', 'PvP', 'Unreal', 'Trials')) {
     $categoryRoot = [IO.Path]::GetFullPath((Join-Path $logsRoot $category))
     if (-not (Test-Path -LiteralPath $categoryRoot -PathType Container)) { continue }
     $rootItem = Get-Item -LiteralPath $categoryRoot -Force
