@@ -177,6 +177,16 @@ if (typeof document !== 'undefined') {
 
   function showDownloads(batches, redact) {
     downloads.replaceChildren();
+    if (batches.length > 1) {
+      const all = addText(downloads, 'button', 'Download all ' + batches.length + ' parts');
+      all.addEventListener('click', async () => {
+        for (const [index, batch] of batches.entries()) {
+          if (!await downloadBatch(batch, index, batches.length, redact)) return;
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        status.textContent = 'Exported all ' + batches.length + ' parts. If only one ZIP downloaded, allow multiple downloads for this site in your browser and try again.';
+      });
+    }
     batches.forEach((batch, index) => {
       const part = addText(downloads, 'button', (batches.length === 1 ? 'Download ZIP' : 'Download part ' + (index + 1)) +
         ' (' + batch.length + ' logs)');
@@ -192,7 +202,7 @@ if (typeof document !== 'undefined') {
       return;
     }
     showDownloads(batches, anon.checked);
-    status.textContent = 'Ready to export ' + batches.length + ' ZIPs. Download each part below.';
+    status.textContent = 'Ready to export ' + batches.length + ' ZIPs. Download all of them at once or each part below.';
   });
 
   previewButton.addEventListener('click', async () => {
@@ -306,8 +316,10 @@ if (typeof document !== 'undefined') {
         li.textContent = message;
         report.append(li);
       }
+      return true;
     } catch (error) {
       status.textContent = error.message;
+      return false;
     } finally {
       busy = anon.disabled = false;
       previewButton.disabled = button.disabled = !selected.length;
